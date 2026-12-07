@@ -1,7 +1,7 @@
 import type { Pool } from "pg";
 import { z } from "zod";
 import { IdempotencyConflictError } from "./order.js";
-import type { Order, OrderResult } from "./order.js";
+import type { CreateOrderOptions, Order, OrderResult } from "./order.js";
 import type { OrderRepository } from "./orderRepository.js";
 
 type OrderRow = {
@@ -26,12 +26,17 @@ function toOrder(row: OrderRow): Order {
 export class PostgresOrderRepository implements OrderRepository {
   constructor(private readonly pool: Pool) {}
 
-  async createOrReplay(candidate: Order, key?: string): Promise<OrderResult> {
+  async createOrReplay(
+    candidate: Order,
+    options: CreateOrderOptions = {},
+  ): Promise<OrderResult> {
+    const key = options.idempotencyKey;
     // PostgreSQL's UNIQUE constraint arbitrates competing inserts.
     // NULL keys do not conflict: unkeyed requests deliberately create new rows.
     const inserted = await this.pool.query<OrderRow>(
-      "INSERT INTO orders (id, product_code, quantity, created_at, idempotency_key) " +
-        "VALUES ($1, $2, $3, $4, $5) " +
+      "INSERT INTO orders " +
+        "(id, product_code, quantity, created_at, idempotency_key, run_id) " +
+        "VALUES ($1, $2, $3, $4, $5, $6) " +
         "ON CONFLICT (idempotency_key) DO NOTHING RETURNING " +
         columns,
       [
@@ -40,6 +45,7 @@ export class PostgresOrderRepository implements OrderRepository {
         candidate.quantity,
         candidate.createdAt,
         key ?? null,
+        options.runId ?? null,
       ],
     );
 

@@ -9,11 +9,20 @@ export const createOrderSchema = z
 
 export const idempotencyKeySchema = z.string().regex(/^[A-Za-z0-9_-]{1,128}$/);
 
+export const runIdSchema = z.uuid();
+
 export type CreateOrderInput = z.infer<typeof createOrderSchema>;
 
 export type Order = CreateOrderInput & {
   id: string;
   createdAt: string;
+};
+
+// Request metadata stored with a new order. A replay keeps the original's.
+export type CreateOrderOptions = {
+  idempotencyKey?: string;
+  // The experiment run that sent the request (X-Lab-Run-Id).
+  runId?: string;
 };
 
 export type OrderResult = {

@@ -4,6 +4,7 @@ import {
   createOrderSchema,
   idempotencyKeySchema,
   IdempotencyConflictError,
+  runIdSchema,
 } from "./order.js";
 import type { OrderResult } from "./order.js";
 import type { OrderService } from "./orderService.js";
@@ -51,7 +52,21 @@ export function createOrderRouter(
         return;
       }
 
-      const result = await service.create(input.data, suppliedKey);
+      const runId = req.get("X-Lab-Run-Id");
+      if (runId !== undefined && !runIdSchema.safeParse(runId).success) {
+        res.status(400).json({
+          error: {
+            code: "INVALID_RUN_ID",
+            message: "X-Lab-Run-Id must be a UUID.",
+          },
+        });
+        return;
+      }
+
+      const result = await service.create(input.data, {
+        idempotencyKey: suppliedKey,
+        runId,
+      });
       if (options.beforeReply && !(await options.beforeReply(result, res)))
         return;
 
