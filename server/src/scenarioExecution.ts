@@ -23,6 +23,12 @@ export const scenarioFaultSchema = z.discriminatedUnion("kind", [
     kind: z.literal("temporary_unavailable"),
     firstAttempts,
   }),
+
+  // The request is lost before the API sees it, so a retry is always safe.
+  z.strictObject({
+    kind: z.literal("reset_before_forward"),
+    firstAttempts,
+  }),
 ]);
 
 export const scenarioExecutionSchema = z.strictObject({
@@ -46,6 +52,8 @@ export const scenarioExecutionSchema = z.strictObject({
 
   expectedOrderCount: z.number().int().min(0).max(5),
 });
+
+export type ScenarioFault = z.infer<typeof scenarioFaultSchema>;
 
 export type ScenarioExecution = z.infer<typeof scenarioExecutionSchema>;
 
