@@ -1,0 +1,65 @@
+name: Go CI
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "proxy/**"
+      - "loadgen/**"
+      - ".github/workflows/go-ci.yml"
+  push:
+    branches: [main]
+    paths:
+      - "proxy/**"
+      - "loadgen/**"
+      - ".github/workflows/go-ci.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Check ${{ matrix.module }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [proxy]
+
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v6
+
+      - name: Set up Go
+        uses: actions/setup-go@v6
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.*
+
+      - name: Check formatting
+        run: |
+          unformatted="$(gofmt -l .)"
+          if [ -n "$unformatted" ]; then
+            echo "Run gofmt on:"
+            echo "$unformatted"
+            exit 1
+          fi
+
+      - name: Check go.mod is tidy
+        run: go mod tidy -diff
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Test
+        run: go test -race -count=1 ./...
+
+      - name: Build container image
+        if: hashFiles(format('{0}/Dockerfile', matrix.module)) != ''
+        run: docker build --tag "${{ matrix.module }}:ci" .
