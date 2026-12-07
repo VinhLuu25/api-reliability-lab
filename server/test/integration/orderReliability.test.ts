@@ -283,6 +283,40 @@ test("orders: lost response with the same key recovers the original order", asyn
   assert.equal((await rowsFor(input.productCode)).length, 1);
 });
 
+test("orders: lost response with a key can be resolved by lookup without a retry", async (t) => {
+  const input = fixture(t);
+  const key = randomUUID();
+  let savedId: string | undefined;
+  const app = makeApp({
+    beforeReply(result, response) {
+      savedId = result.order.id;
+      response.destroy();
+      return false;
+    },
+  });
+  await assert.rejects(async () => {
+    await request(app)
+      .post("/api/orders")
+      .set("Idempotency-Key", key)
+      .send(input);
+  });
+  assert.ok(savedId);
+
+  const lookup = await request(app)
+    .get("/api/orders")
+    .query({ idempotencyKey: key })
+    .expect(200);
+  assert.equal(lookup.body.data.length, 1);
+  assert.equal(lookup.body.data[0].id, savedId);
+  assert.equal((await rowsFor(input.productCode)).length, 1);
+
+  const missing = await request(app)
+    .get("/api/orders")
+    .query({ idempotencyKey: randomUUID() })
+    .expect(200);
+  assert.deepEqual(missing.body.data, []);
+});
+
 test("orders: database constraints reject a direct invalid write", async (t) => {
   const input = fixture(t);
   const repository = new PostgresOrderRepository(pool);
@@ -305,6 +339,9 @@ test("orders: storage failure returns 500 and never reports creation success", a
     },
     async findById(_id: string) {
       return undefined;
+    },
+    async findByIdempotencyKey(_key: string) {
+      throw new Error("Storage unavailable");
     },
   };
   const response = await request(makeApp({}, broken))
