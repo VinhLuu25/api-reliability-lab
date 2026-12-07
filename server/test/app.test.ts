@@ -16,7 +16,7 @@ function createTestApp() {
   const repository = new InMemoryScenarioRepository();
   const service = new ScenarioService(repository);
 
-  return createApp(service);
+  return createApp({ scenarioService: service });
 }
 
 test("creates, retrieves, and lists a scenario", async () => {

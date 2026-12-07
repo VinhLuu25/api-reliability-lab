@@ -1,18 +1,25 @@
 import { randomUUID } from "node:crypto";
-import type { CreateOrderInput, OrderResult } from "./order.js";
+import type {
+  CreateOrderInput,
+  CreateOrderOptions,
+  OrderResult,
+} from "./order.js";
 import type { OrderRepository } from "./orderRepository.js";
 
 export class OrderService {
   constructor(private readonly repository: OrderRepository) {}
 
-  async create(input: CreateOrderInput, key?: string): Promise<OrderResult> {
+  async create(
+    input: CreateOrderInput,
+    options: CreateOrderOptions = {},
+  ): Promise<OrderResult> {
     const candidate = {
       ...input,
       id: randomUUID(),
       createdAt: new Date().toISOString(),
     };
     // Return the repository's result: a replay must return the original ID/time.
-    return await this.repository.createOrReplay(candidate, key);
+    return await this.repository.createOrReplay(candidate, options);
   }
 
   async findById(id: string) {

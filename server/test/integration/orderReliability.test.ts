@@ -334,7 +334,7 @@ test("orders: database constraints reject a direct invalid write", async (t) => 
 
 test("orders: storage failure returns 500 and never reports creation success", async () => {
   const broken: OrderRepository = {
-    async createOrReplay(_order: Order, _key?: string) {
+    async createOrReplay(_order: Order) {
       throw new Error("Storage unavailable");
     },
     async findById(_id: string) {
@@ -371,4 +371,61 @@ test("orders: a test for reuse of a key with a different product code", async (t
   assert.deepEqual(found.body.data, first.body.data);
   assert.equal((await rowsFor(firstInput.productCode)).length, 1);
   assert.equal((await rowsFor(secondInput.productCode)).length, 0);
+});
+
+async function runIdOf(orderId: string) {
+  const result = await pool.query<{ run_id: string | null }>(
+    "SELECT run_id FROM orders WHERE id = $1",
+    [orderId],
+  );
+  return result.rows[0]?.run_id;
+}
+
+test("orders: stores X-Lab-Run-Id with the order", async (t) => {
+  const input = fixture(t);
+  const runId = randomUUID();
+  const app = makeApp();
+  const tagged = await request(app)
+    .post("/api/orders")
+    .set("X-Lab-Run-Id", runId)
+    .send(input)
+    .expect(201);
+  const untagged = await request(app)
+    .post("/api/orders")
+    .send(input)
+    .expect(201);
+  assert.equal(await runIdOf(tagged.body.data.id), runId);
+  assert.equal(await runIdOf(untagged.body.data.id), null);
+});
+
+test("orders: rejects a run id that is not a UUID without writes", async (t) => {
+  const input = fixture(t);
+  const response = await request(makeApp())
+    .post("/api/orders")
+    .set("X-Lab-Run-Id", "run-1")
+    .send(input)
+    .expect(400);
+  assert.equal(response.body.error.code, "INVALID_RUN_ID");
+  assert.equal((await rowsFor(input.productCode)).length, 0);
+});
+
+test("orders: the run id is not part of the replay comparison", async (t) => {
+  const input = fixture(t);
+  const key = randomUUID();
+  const firstRun = randomUUID();
+  const app = makeApp();
+  const first = await request(app)
+    .post("/api/orders")
+    .set("Idempotency-Key", key)
+    .set("X-Lab-Run-Id", firstRun)
+    .send(input)
+    .expect(201);
+  const replay = await request(app)
+    .post("/api/orders")
+    .set("Idempotency-Key", key)
+    .set("X-Lab-Run-Id", randomUUID())
+    .send(input)
+    .expect(200);
+  assert.deepEqual(replay.body.data, first.body.data);
+  assert.equal(await runIdOf(first.body.data.id), firstRun);
 });

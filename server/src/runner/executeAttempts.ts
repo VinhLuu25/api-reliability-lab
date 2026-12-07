@@ -41,6 +41,9 @@ export type ExecuteOptions = {
   random?: () => number;
   // Cancels the whole operation, for example on shutdown.
   signal?: AbortSignal;
+  // Called once per attempt when its record is final (backoff included),
+  // before any wait. A rejection aborts the operation.
+  onAttempt?: (record: AttemptRecord) => void | Promise<void>;
 };
 
 const timedOut = Symbol("timedOut");
@@ -75,23 +78,39 @@ export async function executeAttempts(
     };
     attempts.push(record);
 
-    if (options.signal?.aborted) return { attempts, stopReason: "cancelled" };
-    if (isSuccess(outcome)) return { attempts, stopReason: "succeeded" };
-    if (!isRetryable(outcome)) return { attempts, stopReason: "non_retryable" };
-    if (attempt === options.maxAttempts) break;
-
-    const backoffMs = fullJitterDelay(attempt, options.retry, random);
-    // Do not sleep into a deadline that no attempt could meet anyway.
-    if (clock.now() + backoffMs >= deadline) {
-      return { attempts, stopReason: "deadline_exceeded" };
+    let stopReason = stopAfter(outcome, attempt, options);
+    if (stopReason === undefined) {
+      const backoffMs = fullJitterDelay(attempt, options.retry, random);
+      // Do not sleep into a deadline that no attempt could meet anyway.
+      if (clock.now() + backoffMs >= deadline) {
+        stopReason = "deadline_exceeded";
+      } else {
+        record.backoffMs = backoffMs;
+      }
     }
-    record.backoffMs = backoffMs;
-    if (!(await clock.sleep(backoffMs, options.signal))) {
+
+    await options.onAttempt?.(record);
+    if (stopReason !== undefined) return { attempts, stopReason };
+
+    if (!(await clock.sleep(record.backoffMs!, options.signal))) {
       return { attempts, stopReason: "cancelled" };
     }
   }
 
+  // Only reached when maxAttempts < 1; otherwise the last attempt stops above.
   return { attempts, stopReason: "attempts_exhausted" };
+}
+
+function stopAfter(
+  outcome: AttemptOutcome,
+  attempt: number,
+  options: ExecuteOptions,
+): StopReason | undefined {
+  if (options.signal?.aborted) return "cancelled";
+  if (isSuccess(outcome)) return "succeeded";
+  if (!isRetryable(outcome)) return "non_retryable";
+  if (attempt >= options.maxAttempts) return "attempts_exhausted";
+  return undefined;
 }
 
 async function runAttempt(

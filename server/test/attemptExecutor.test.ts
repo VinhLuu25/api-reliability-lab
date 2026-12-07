@@ -276,3 +276,52 @@ test("the system clock stops sleeping as soon as it is aborted", async () => {
   assert.ok(Date.now() - started < 1_000);
   assert.equal(await systemClock.sleep(1), true);
 });
+
+test("onAttempt sees each final record before the backoff wait", async () => {
+  const clock = new FakeClock();
+  const seen: { attempt: number; backoffMs?: number; at: number }[] = [];
+  const result = await executeAttempts({
+    send: scripted(clock, [respond(503), respond(201)]),
+    maxAttempts: 3,
+    attemptTimeoutMs: 1_000,
+    deadlineMs: 10_000,
+    retry,
+    clock,
+    random: () => 0.5,
+    onAttempt(record) {
+      seen.push({
+        attempt: record.attempt,
+        backoffMs: record.backoffMs,
+        at: clock.now(),
+      });
+    },
+  });
+  assert.equal(result.stopReason, "succeeded");
+  assert.deepEqual(seen, [
+    { attempt: 1, backoffMs: 100, at: 50 },
+    { attempt: 2, backoffMs: undefined, at: 200 },
+  ]);
+});
+
+test("a failing onAttempt aborts the operation", async () => {
+  const clock = new FakeClock();
+  let sent = 0;
+  await assert.rejects(
+    executeAttempts({
+      send: async () => {
+        sent++;
+        return respond(503);
+      },
+      maxAttempts: 3,
+      attemptTimeoutMs: 1_000,
+      deadlineMs: 10_000,
+      retry,
+      clock,
+      onAttempt() {
+        throw new Error("Storage unavailable");
+      },
+    }),
+    { message: "Storage unavailable" },
+  );
+  assert.equal(sent, 1);
+});

@@ -25,7 +25,9 @@ after(async () => {
 
 test("persists a scenario for a newly constructed API using another pool", async (t) => {
   const repository = new PostgresScenarioRepository(pool);
-  const firstApp = createApp(new ScenarioService(repository));
+  const firstApp = createApp({
+    scenarioService: new ScenarioService(repository),
+  });
 
   const created = await request(firstApp)
     .post("/api/scenarios")
@@ -49,7 +51,9 @@ test("persists a scenario for a newly constructed API using another pool", async
   const secondPool = createDatabasePool(databaseUrl);
   try {
     const secondRepository = new PostgresScenarioRepository(secondPool);
-    const secondApp = createApp(new ScenarioService(secondRepository));
+    const secondApp = createApp({
+      scenarioService: new ScenarioService(secondRepository),
+    });
 
     const retrieved = await request(secondApp)
       .get("/api/scenarios/" + scenario.id)
@@ -87,7 +91,9 @@ test("PostgreSQL rejects an invalid attempt count even without API validation", 
 
 test("missing scenarios return 404 for UUID and non-UUID paths", async () => {
   const repository = new PostgresScenarioRepository(pool);
-  const app = createApp(new ScenarioService(repository));
+  const app = createApp({
+    scenarioService: new ScenarioService(repository),
+  });
 
   for (const id of [randomUUID(), "missing-scenario"]) {
     const response = await request(app)
