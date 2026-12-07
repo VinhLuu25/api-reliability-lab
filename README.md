@@ -2,9 +2,9 @@
 
 A fault-injection lab for write APIs. It asks one question: **when a client gets no response, did the operation fail?** Not necessarily. A request can be saved and its response lost, and a blind retry then creates a duplicate.
 
-The lab models this with an order API (Node.js, Express, TypeScript, PostgreSQL). A client that retries without an idempotency key can create duplicate orders; with the same key, the server replays the original result.
+The lab models this with an order API (Node.js, Express, TypeScript, PostgreSQL) and a fault proxy (Go) that can lose a response after the API has committed. A client that retries without an idempotency key can create duplicate orders; with the same key, the server replays the original result.
 
-> **Status: in development.** The API, database and tests run locally. Saved scenarios do not execute yet, and there is no web interface or public deployment. The roadmap below lists what is planned; none of it is a current capability.
+> **Status: in development.** The API, database, fault proxy and tests run locally. Saved scenarios do not execute yet, and there is no web interface or public deployment. The roadmap below lists what is planned; none of it is a current capability.
 
 ## Why this exists
 
@@ -18,7 +18,8 @@ Timeouts, retries and lost responses are the everyday failure modes of distribut
 | Scenarios | Create, list, and retrieve saved scenarios (including a validated execution configuration) in PostgreSQL |
 | Orders | Create and retrieve PostgreSQL orders |
 | Idempotency | Reuse `Idempotency-Key` to replay the same order, including after a server restart |
-| Verification | Unit/API tests, PostgreSQL integration tests, and a local order demo |
+| Fault proxy | Per-request faults chosen by header: drop or delay the response after commit, `503`, or a reset before forwarding ([details](proxy/README.md)) |
+| Verification | Unit/API tests, PostgreSQL integration tests, proxy tests, and a local order demo |
 
 For `POST /api/orders`, requests without a key create separate orders (`201`). A new key creates an order (`201`); the same key and identical input returns that order (`200`) with `Idempotency-Replayed: true`. Reusing a key with different input returns `409 IDEMPOTENCY_CONFLICT`. PostgreSQL's unique constraint handles concurrent requests sharing a key.
 
@@ -60,6 +61,27 @@ curl -i -X POST http://127.0.0.1:3001/api/orders \
 
 The first response is `201`; the second is `200` and reports `Idempotency-Replayed: true`. Choose a new key if you already used this one in a previous run. Alternatively, from `server/` run `npm run demo:orders` while the API is running. The demo writes orders to the development database.
 
+## Fault proxy
+
+`proxy/` is a reverse proxy in front of the API. Each request can ask for one fault with the `X-Lab-Fault` header; the proxy strips the header before forwarding. With the API running and Go 1.27 installed:
+
+```bash
+cd proxy
+go run .
+```
+
+It listens on `http://127.0.0.1:8080` and forwards to `http://127.0.0.1:3001` (override with `LISTEN_ADDR` and `UPSTREAM_URL`). This request creates an order, but the client sees a connection reset instead of the response:
+
+```bash
+curl -i -X POST http://127.0.0.1:8080/api/orders \
+  -H 'Content-Type: application/json' \
+  -H 'Idempotency-Key: proxy-demo-1' \
+  -H 'X-Lab-Fault: drop_response_after_commit' \
+  -d '{"productCode":"BOOK-01","quantity":1}'
+```
+
+Send it again without the fault header and the API replays the stored order (`200`, `Idempotency-Replayed: true`). [proxy/README.md](proxy/README.md) lists every mode, the container image and the log format.
+
 ## API reference
 
 | Method | Path | Purpose |
@@ -86,12 +108,14 @@ npm run test:db
 npm run build
 ```
 
+From `proxy/`: `gofmt -l .`, `go vet ./...` and `go test -race ./...`.
+
 `npm run test:orders` runs only the order integration tests. Database integration tests start their own application instances; `npm run dev` is not required. To run compiled output, stop the dev server and use `npm start` after building.
 
 ## Roadmap
 
 1. Run saved scenarios: a retry executor with per-attempt timeouts, an overall deadline, exponential backoff with jitter, and cancellation.
-2. A network-level fault proxy that drops, delays or fails responses after the API has committed, and run history with an attempt timeline.
+2. Run history with an attempt timeline, driving requests through the fault proxy.
 3. Stronger idempotency (stored responses, request fingerprints, expiry, in-flight handling) and a transactional outbox with a deduplicating consumer.
 4. Metrics, logs and traces, plus reproducible load benchmarks that compare naive and keyed clients.
 5. A web interface and a public deployment so visitors can run the experiments.
