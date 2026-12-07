@@ -74,6 +74,29 @@ export function createOrderRouter(
     }
   });
 
+  // Lets a client whose POST outcome is unknown check for the order
+  // without retrying. A filter with no match is an empty list, not a 404.
+  router.get("/", async (req, res, next) => {
+    try {
+      const key = idempotencyKeySchema.safeParse(req.query.idempotencyKey);
+      if (!key.success) {
+        res.status(400).json({
+          error: {
+            code: "INVALID_IDEMPOTENCY_KEY",
+            message:
+              "Use ?idempotencyKey= with 1-128 letters, digits, underscores, or hyphens.",
+          },
+        });
+        return;
+      }
+
+      const order = await service.findByIdempotencyKey(key.data);
+      res.json({ data: order ? [order] : [] });
+    } catch (error) {
+      next(error);
+    }
+  });
+
   router.get("/:id", async (req, res, next) => {
     try {
       const order = await service.findById(req.params.id as string);

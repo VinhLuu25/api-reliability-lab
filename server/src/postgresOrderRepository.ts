@@ -80,4 +80,13 @@ export class PostgresOrderRepository implements OrderRepository {
     const row = result.rows[0];
     return row ? toOrder(row) : undefined;
   }
+
+  async findByIdempotencyKey(key: string): Promise<Order | undefined> {
+    const result = await this.pool.query<OrderRow>(
+      "SELECT " + columns + " FROM orders WHERE idempotency_key = $1",
+      [key],
+    );
+    const row = result.rows[0];
+    return row ? toOrder(row) : undefined;
+  }
 }

@@ -18,6 +18,9 @@ test("main app mounts the order router and preserves scenario routes", async () 
     async findById(id) {
       return orders.get(id);
     },
+    async findByIdempotencyKey(_key) {
+      return undefined;
+    },
   };
   const app = createApp(
     new ScenarioService(new InMemoryScenarioRepository()),

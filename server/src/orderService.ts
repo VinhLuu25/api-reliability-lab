@@ -18,4 +18,8 @@ export class OrderService {
   async findById(id: string) {
     return await this.repository.findById(id);
   }
+
+  async findByIdempotencyKey(key: string) {
+    return await this.repository.findByIdempotencyKey(key);
+  }
 }
