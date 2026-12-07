@@ -13,7 +13,7 @@ function setup() {
 
   return {
     repository,
-    app: createApp(service),
+    app: createApp({ scenarioService: service }),
   };
 }
 

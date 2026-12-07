@@ -2,20 +2,32 @@ import { createOrderRouter } from "./orderRouter.js";
 import type { OrderService } from "./orderService.js";
 import express from "express";
 import type { ErrorRequestHandler } from "express";
+import { createCorsMiddleware } from "./cors.js";
+import { createRunRouter } from "./runs/runRouter.js";
+import type { RunService } from "./runs/runService.js";
 import { createScenarioSchema } from "./scenario.js";
 import type { ScenarioService } from "./scenarioService.js";
 
-// The order service is optional so scenario-only tests can build the app without it.
-export function createApp(
-  service: ScenarioService,
-  orderService?: OrderService,
-) {
+export type AppOptions = {
+  scenarioService: ScenarioService;
+  // Optional so tests can build the app with only the parts they exercise.
+  orderService?: OrderService;
+  runService?: RunService;
+  corsAllowedOrigins?: string[];
+};
+
+export function createApp(options: AppOptions) {
+  const service = options.scenarioService;
   const app = express();
 
+  app.use(createCorsMiddleware(options.corsAllowedOrigins ?? []));
   app.use(express.json({ limit: "16kb" }));
 
-  if (orderService) {
-    app.use("/api/orders", createOrderRouter(orderService));
+  if (options.orderService) {
+    app.use("/api/orders", createOrderRouter(options.orderService));
+  }
+  if (options.runService) {
+    app.use("/api", createRunRouter(options.runService));
   }
 
   app.get("/api/health", (_req, res) => {

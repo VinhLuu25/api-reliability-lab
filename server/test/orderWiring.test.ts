@@ -11,7 +11,7 @@ import type { OrderRepository } from "../src/orderRepository.js";
 test("main app mounts the order router and preserves scenario routes", async () => {
   const orders = new Map<string, Order>();
   const repository: OrderRepository = {
-    async createOrReplay(order, _key) {
+    async createOrReplay(order) {
       orders.set(order.id, order);
       return { order, replayed: false };
     },
@@ -22,10 +22,10 @@ test("main app mounts the order router and preserves scenario routes", async () 
       return undefined;
     },
   };
-  const app = createApp(
-    new ScenarioService(new InMemoryScenarioRepository()),
-    new OrderService(repository),
-  );
+  const app = createApp({
+    scenarioService: new ScenarioService(new InMemoryScenarioRepository()),
+    orderService: new OrderService(repository),
+  });
   const created = await request(app)
     .post("/api/orders")
     .send({ productCode: "BOOK-01", quantity: 2 })
